@@ -1,5 +1,8 @@
 name: task-tracker
 
+x-tz: &tz
+  TZ: ${TZ:-Europe/Moscow}
+
 services:
   postgresql:
     container_name: task-tracker-postgresql
@@ -8,6 +11,7 @@ services:
     ports:
       - "${DB_PORT}:5432"
     environment:
+      <<: *tz
       POSTGRES_DB: ${DB_NAME}
       POSTGRES_PASSWORD: ${DB_PASS}
       POSTGRES_USER: ${DB_USER}
@@ -26,6 +30,8 @@ services:
     command: redis-server --requirepass ${REDIS_PASSWORD} --appendonly yes
     ports:
       - "6379:6379"
+    environment:
+      <<: *tz
     healthcheck:
       test: [ "CMD", "redis-cli", "-a", "$REDIS_PASSWORD", "ping" ]
       interval: 30s
@@ -40,6 +46,7 @@ services:
       - "5672:5672"             # AMQP
       - "15672:15672"           # Web UI
     environment:
+      <<: *tz
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS}
       RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VHOST}
@@ -61,6 +68,7 @@ services:
     ports:
       - "${BACKEND_APP_PORT}:${BACKEND_APP_PORT}"
     environment:
+      <<: *tz
       PORT: ${BACKEND_APP_PORT}
       CORS_ORIGIN: ${BACKEND_APP_CORS_ORIGINS}
       DB_DRIVER: ${DB_DRIVER}
@@ -97,6 +105,7 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     environment:
+      <<: *tz
       RABBITMQ_HOST: ${RABBITMQ_HOST}
       RABBITMQ_PORT: ${RABBITMQ_PORT}
       RABBITMQ_USER: ${RABBITMQ_USER}
