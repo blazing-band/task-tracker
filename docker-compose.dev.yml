@@ -1,8 +1,5 @@
 name: task-tracker-dev
 
-x-tz: &tz
-  TZ: ${TZ:-Europe/Moscow}
-
 services:
   postgresql:
     container_name: task-tracker-postgresql-dev
@@ -11,7 +8,6 @@ services:
     ports:
       - "${DB_PORT}:5432"
     environment:
-      <<: *tz
       POSTGRES_DB: ${DB_NAME}
       POSTGRES_PASSWORD: ${DB_PASS}
       POSTGRES_USER: ${DB_USER}
@@ -28,8 +24,6 @@ services:
     image: redis:8.10.0
     restart: unless-stopped
     command: redis-server --requirepass ${REDIS_PASSWORD} --appendonly yes
-    environment:
-      <<: *tz
     ports:
       - "6379:6379"
     healthcheck:
@@ -46,7 +40,6 @@ services:
       - "5672:5672"             # AMQP
       - "15672:15672"           # Web UI
     environment:
-      <<: *tz
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS}
       RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VHOST}
@@ -65,7 +58,6 @@ services:
     ports:
       - "9092:9092"
     environment:
-      <<: *tz
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
@@ -78,6 +70,8 @@ services:
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+    volumes:
+      - task_tracker_kafka_dev:/var/lib/kafka/data
 
   kafka-init-topics:
     container_name: kafka-init-topics-dev
@@ -89,9 +83,7 @@ services:
       /opt/kafka/bin/kafka-topics.sh --create --if-not-exists  --topic daily_tasks_report --bootstrap-server kafka:29092
        "
 
-
-
-
 volumes:
   task_tracker_postgres_dev:
   task_tracker_rabbitmq_dev:
+  task_tracker_kafka_dev:

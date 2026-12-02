@@ -1,8 +1,5 @@
 name: task-tracker
 
-x-tz: &tz
-  TZ: ${TZ:-Europe/Moscow}
-
 services:
   postgresql:
     container_name: task-tracker-postgresql
@@ -11,7 +8,6 @@ services:
     ports:
       - "${DB_PORT}:5432"
     environment:
-      <<: *tz
       POSTGRES_DB: ${DB_NAME}
       POSTGRES_PASSWORD: ${DB_PASS}
       POSTGRES_USER: ${DB_USER}
@@ -30,8 +26,6 @@ services:
     command: redis-server --requirepass ${REDIS_PASSWORD} --appendonly yes
     ports:
       - "6379:6379"
-    environment:
-      <<: *tz
     healthcheck:
       test: [ "CMD", "redis-cli", "-a", "$REDIS_PASSWORD", "ping" ]
       interval: 30s
@@ -46,7 +40,6 @@ services:
       - "5672:5672"             # AMQP
       - "15672:15672"           # Web UI
     environment:
-      <<: *tz
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS}
       RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VHOST}
@@ -58,63 +51,83 @@ services:
       timeout: 5s
       retries: 5
 
-  backend:
-    container_name: task-tracker-backend
-    build:
-      context: https://github.com/blazing-band/task-tracker-backend.git
-      dockerfile: Dockerfile
-    command: sh -c "alembic upgrade head && uvicorn src.main:app --host 0.0.0.0 --port 8080"
+  kafka:
+    container_name: task-tracker-kafka
+    image: apache/kafka:4.4.0
     restart: unless-stopped
     ports:
-      - "${BACKEND_APP_PORT}:${BACKEND_APP_PORT}"
+      - "9092:9092"
     environment:
-      <<: *tz
-      PORT: ${BACKEND_APP_PORT}
-      CORS_ORIGIN: ${BACKEND_APP_CORS_ORIGINS}
-      DB_DRIVER: ${DB_DRIVER}
-      DB_NAME: ${DB_NAME}
-      DB_USER: ${DB_USER}
-      DB_PASS: ${DB_PASS}
-      DB_HOST: ${DB_HOST}
-      DB_PORT: ${DB_PORT}
-      REDIS_URL: ${REDIS_URL}
-      REDIS_HOST: ${REDIS_HOST}
-      REDIS_PASSWORD: ${REDIS_PASSWORD}
-      REDIS_PORT: ${REDIS_PORT}
-      JWT_ALGORITHM: ${JWT_ALGORITHM}
-      JWT_SECRET: ${JWT_SECRET}
-      JWT_ACCESS_EXPIRATION_MINUTES: ${JWT_ACCESS_EXPIRATION_MINUTES}
-      JWT_REFRESH_EXPIRATION_MINUTES: ${JWT_REFRESH_EXPIRATION_MINUTES}
-      RABBITMQ_HOST: ${RABBITMQ_HOST}
-      RABBITMQ_PORT: ${RABBITMQ_PORT}
-      RABBITMQ_USER: ${RABBITMQ_USER}
-      RABBITMQ_PASS: ${RABBITMQ_PASS}
-      RABBITMQ_VHOST: ${RABBITMQ_VHOST}
-    depends_on:
-      postgresql:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:29092,CONTROLLER://0.0.0.0:29093,EXTERNAL://0.0.0.0:9092
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      CLUSTER_ID: Mk3OEYBSD34fcwNTJENDM2Qk
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+    volumes:
+      - task_tracker_kafka:/var/lib/kafka/data
 
-  email-sender-worker:
-    container_name: task-tracker-email-sender
-    build:
-      context: https://github.com/blazing-band/task-tracker-email-sender.git
-      dockerfile: Dockerfile
-    restart: unless-stopped
-    environment:
-      <<: *tz
-      RABBITMQ_HOST: ${RABBITMQ_HOST}
-      RABBITMQ_PORT: ${RABBITMQ_PORT}
-      RABBITMQ_USER: ${RABBITMQ_USER}
-      RABBITMQ_PASS: ${RABBITMQ_PASS}
-      RABBITMQ_VHOST: ${RABBITMQ_VHOST}
+  kafka-init-topics:
+    container_name: kafka-init-topics
+    image: apache/kafka:4.4.0
     depends_on:
-      backend:
-        condition: service_started
+      - kafka
+    command: sh -c "
+      /opt/kafka/bin/kafka-topics.sh --create --if-not-exists  --topic daily_tasks_data --bootstrap-server kafka:29092 &&
+      /opt/kafka/bin/kafka-topics.sh --create --if-not-exists  --topic daily_tasks_report --bootstrap-server kafka:29092
+       "
+
+  backend:
+    container_name: task-tracker-backend
+    image: ghcr.io/khudopayma/task-tracker-frontend-backend:main
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    env_file:
+      - ".env"
+    depends_on:
+      - postgresql
+      - rabbitmq
+      - redis
+      - kafka
+
+  backend-alembic-migration:
+    container_name: task-tracker-backend
+    image: ghcr.io/khudopayma/task-tracker-backend:main
+    command:
+      - alembic upgrade head
+    env_file:
+      - ".env"
+    depends_on:
+      - backend
+
+  summarization:
+    container_name: task-tracker-summarization
+    image: ghcr.io/khudopayma/task-tracker-summarization:main
+    restart: unless-stopped
+    env_file:
+      - ".env"
+    depends_on:
+      - postgresql
+      - rabbitmq
+      - redis
+      - kafka
+
+  frontend:
+    container_name: task-tracker-frontend
+    image: ghcr.io/khudopayma/task-tracker-frontend:main
+    restart: unless-stopped
+    ports:
+      - "80:80"
+
 
 volumes:
   task_tracker_postgres:
   task_tracker_rabbitmq:
+  task_tracker_kafka:
