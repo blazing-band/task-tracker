@@ -85,7 +85,7 @@ services:
 
   backend:
     container_name: task-tracker-backend
-    image: ghcr.io/khudopayma/task-tracker-frontend-backend:main
+    image: oldsnakeeater/task-tracker-backend
     restart: unless-stopped
     ports:
       - "8080:8080"
@@ -98,10 +98,36 @@ services:
       - kafka
 
   backend-alembic-migration:
-    container_name: task-tracker-backend
-    image: ghcr.io/khudopayma/task-tracker-backend:main
-    command:
-      - alembic upgrade head
+    container_name: task-tracker-backend-alembic-migration
+    image: oldsnakeeater/task-tracker-backend
+    command: sh -c "alembic upgrade head"
+    env_file:
+      - ".env"
+    depends_on:
+      - backend
+
+  backend-kafka-consumer:
+    container_name: task-tracker-backend-kafka-consumer
+    image: oldsnakeeater/task-tracker-backend
+    command: sh -c "python ./src/backend/consumer_process.py"
+    env_file:
+      - ".env"
+    depends_on:
+      - backend
+
+  backend-celery-worker:
+    container_name: task-tracker-backend-celery-worker
+    image: oldsnakeeater/task-tracker-backend
+    command: sh -c "celery -A src.backend.worker worker --loglevel=info"
+    env_file:
+      - ".env"
+    depends_on:
+      - backend
+
+  backend-celery-beat:
+    container_name: task-tracker-backend-celery-beat
+    image: oldsnakeeater/task-tracker-backend
+    command: sh -c "celery -A src.backend.worker beat"
     env_file:
       - ".env"
     depends_on:
@@ -109,7 +135,7 @@ services:
 
   summarization:
     container_name: task-tracker-summarization
-    image: ghcr.io/khudopayma/task-tracker-summarization:main
+    image: oldsnakeeater/task-tracker-summarization:main
     restart: unless-stopped
     env_file:
       - ".env"
@@ -121,8 +147,10 @@ services:
 
   frontend:
     container_name: task-tracker-frontend
-    image: ghcr.io/khudopayma/task-tracker-frontend:main
+    image: oldsnakeeater/task-tracker-frontend
     restart: unless-stopped
+    env_file:
+      - ".env"
     ports:
       - "80:80"
 
