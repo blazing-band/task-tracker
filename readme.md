@@ -9,7 +9,7 @@
 
 Клонируйте репозиторий:
 ```bash
-git clone https://gitlab.com/blazing-group1/cloud-file-storage.git
+git clone https://github.com/blazing-band/task-tracker.git
 cd cloud-file-storage
 ```
 Создайте .env файл. В файле .env.example указаны необходимые настройки для запуска проекта.
